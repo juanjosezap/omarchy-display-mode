@@ -3,6 +3,8 @@
 A Windows-style **Win + P** display switcher for [Omarchy](https://omarchy.org).
 Press `Super + P`, pick a mode with the keyboard, done.
 
+![Display Mode popup](preview.png)
+
 | Key | Mode | What it does |
 |-----|------|--------------|
 | `1` | Laptop only | Only the primary display (the laptop panel) is on |
@@ -35,7 +37,21 @@ o.bind("SUPER + SHIFT + ALT + P", "Pseudo window", hl.dsp.window.pseudo())
 Use `summon` (not `{ panel = ... }`, which toggles): a repeat press then moves to the
 next mode instead of closing the popup.
 
-Update later with `omarchy plugin update juanjosezap.display-mode`.
+Update later with `omarchy plugin update juanjosezap.display-mode`. If an update
+doesn't seem to take effect, restart the shell with `omarchy restart shell`.
+
+## Remove
+
+```bash
+omarchy plugin remove juanjosezap.display-mode
+```
+
+Then delete the two binding lines from `~/.config/hypr/bindings.lua` (this restores
+Omarchy's default `Super + P` "Pseudo window"), and optionally the saved layout:
+
+```bash
+rm -rf ~/.local/state/omarchy-display-mode
+```
 
 ## Command line
 
@@ -69,7 +85,10 @@ positions in `~/.config/hypr/monitors.lua` instead of `position = "auto"`.
 
 ## Requirements
 
-Omarchy with the Lua Hyprland config (Hyprland 0.56+), `jq`.
+- Omarchy with the Lua Hyprland config (Hyprland 0.56+)
+- `jq` and `bash` (both ship with Omarchy)
+
+No other dependencies, no network access. The plugin never edits your config files.
 
 ## Development
 
