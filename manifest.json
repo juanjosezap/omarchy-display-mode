@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "juanjosezap.display-mode",
+  "name": "Display Mode",
+  "version": "1.0.0",
+  "author": "juanjosezap",
+  "description": "Windows-style Win+P display switcher: laptop only, duplicate, extend, external only",
+  "kinds": [
+    "panel"
+  ],
+  "entryPoints": {
+    "panel": "Panel.qml"
+  }
+}

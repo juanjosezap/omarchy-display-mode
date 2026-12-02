@@ -1,0 +1,8 @@
+{
+  "title": "Display mode",
+  "mode.laptop": "Laptop only",
+  "mode.mirror": "Duplicate",
+  "mode.extend": "Extend",
+  "mode.external": "External only",
+  "current": "%1 · current"
+}
