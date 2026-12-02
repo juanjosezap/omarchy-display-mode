@@ -1,7 +1,7 @@
 # Display Mode for Omarchy
 
 A Windows-style **Win + P** display switcher for [Omarchy](https://omarchy.org).
-Press `Super + P`, pick a mode with the keyboard, done.
+Press `Super + Alt + P` (or `Super + P`, see below), pick a mode with the keyboard, done.
 
 ![Display Mode popup](preview.png)
 
@@ -12,7 +12,7 @@ Press `Super + P`, pick a mode with the keyboard, done.
 | `3` | Extend | All displays side by side, back where they were |
 | `4` | External only | Only the external displays are on |
 
-Press `Super + P` again while it is open to step to the next mode, like on Windows.
+Press the same keys again while it is open to step to the next mode, like Win + P on Windows.
 Arrow keys / `Tab` / `h j k l` also move, `Enter` applies, `Esc` closes. The current
 mode is marked, and the most likely next step (Laptop only ↔ Extend) is preselected.
 
@@ -26,28 +26,40 @@ workspaces return to the external monitor.
 omarchy plugin add https://github.com/juanjosezap/omarchy-display-mode --enable
 ```
 
-Then bind a key in `~/.config/hypr/bindings.lua`. Omarchy uses `Super + P` for
-"Pseudo window" by default, so this moves it to `Super + Shift + Alt + P`:
+Then add a keybinding to `~/.config/hypr/bindings.lua`. Plugins can't add keybindings
+themselves, so this one line is up to you. **Recommended default: `Super + Alt + P`**,
+which is free in a stock Omarchy:
 
 ```lua
-o.rebind("SUPER + P", "Display mode", "omarchy-shell shell summon juanjosezap.display-mode")
+o.bind("SUPER + ALT + P", "Display mode", "omarchy-shell shell summon io.github.juanjosezap.display-mode")
+```
+
+### Optional: take over `Super + P`, like Windows
+
+Omarchy binds `Super + P` to "Pseudo window" (a tiling option that keeps a window's own
+size inside its tile), which few people use. To use `Super + P` for Display Mode
+instead, and keep Pseudo window on `Super + Shift + Alt + P`:
+
+```lua
+o.rebind("SUPER + P", "Display mode", "omarchy-shell shell summon io.github.juanjosezap.display-mode")
 o.bind("SUPER + SHIFT + ALT + P", "Pseudo window", hl.dsp.window.pseudo())
 ```
 
-Use `summon` (not `{ panel = ... }`, which toggles): a repeat press then moves to the
-next mode instead of closing the popup.
+Whichever key you pick, pressing it again while the popup is open moves to the next mode.
+Use `summon` as shown, not `{ panel = ... }`: that form toggles, so a second press would
+close the popup instead.
 
-Update later with `omarchy plugin update juanjosezap.display-mode`. If an update
+Update later with `omarchy plugin update io.github.juanjosezap.display-mode`. If an update
 doesn't seem to take effect, restart the shell with `omarchy restart shell`.
 
 ## Remove
 
 ```bash
-omarchy plugin remove juanjosezap.display-mode
+omarchy plugin remove io.github.juanjosezap.display-mode
 ```
 
-Then delete the two binding lines from `~/.config/hypr/bindings.lua` (this restores
-Omarchy's default `Super + P` "Pseudo window"), and optionally the saved layout:
+Then delete the binding line(s) you added to `~/.config/hypr/bindings.lua` (removing the
+`Super + P` override restores Omarchy's "Pseudo window"), and optionally the saved layout:
 
 ```bash
 rm -rf ~/.local/state/omarchy-display-mode
@@ -58,14 +70,14 @@ rm -rf ~/.local/state/omarchy-display-mode
 The switching lives in a plain script you can bind or call directly:
 
 ```bash
-~/.config/omarchy/plugins/juanjosezap.display-mode/bin/display-mode laptop|mirror|extend|external|status
+~/.config/omarchy/plugins/io.github.juanjosezap.display-mode/bin/display-mode laptop|mirror|extend|external|status
 ```
 
 e.g. a direct key for each mode:
 
 ```lua
-o.bind("SUPER + CTRL + P", "Display: extend",
-  "bash ~/.config/omarchy/plugins/juanjosezap.display-mode/bin/display-mode extend")
+o.bind("SUPER + ALT + E", "Display: extend",
+  "bash ~/.config/omarchy/plugins/io.github.juanjosezap.display-mode/bin/display-mode extend")
 ```
 
 ## How it works

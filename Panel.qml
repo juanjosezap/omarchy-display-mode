@@ -8,9 +8,9 @@ import qs.Commons as Commons
 import qs.Ui
 
 // Windows-style Win+P display switcher. Opened by a Hyprland bind such as
-//   o.bind("SUPER + P", "Display mode", { panel = "juanjosezap.display-mode" })
+//   o.bind("SUPER + ALT + P", "Display mode", "omarchy-shell shell summon io.github.juanjosezap.display-mode")
 // Pressing Super + P again while open moves to the next mode, as on Windows;
-// bind it to `omarchy-shell shell summon juanjosezap.display-mode` (summon, not
+// bind it to `omarchy-shell shell summon io.github.juanjosezap.display-mode` (summon, not
 // toggle, so a repeat press reaches open() instead of closing the popup).
 // Arrow keys move, Enter applies, 1-4 apply directly, Esc closes.
 Item {
@@ -26,7 +26,7 @@ Item {
   // overwrite their choice.
   property bool userMoved: false
 
-  readonly property string pluginId: (root.manifest && root.manifest.id) || "juanjosezap.display-mode"
+  readonly property string pluginId: (root.manifest && root.manifest.id) || "io.github.juanjosezap.display-mode"
   readonly property string script: decodeURIComponent(
     Qt.resolvedUrl("bin/display-mode").toString().replace(/^file:\/\//, ""))
 

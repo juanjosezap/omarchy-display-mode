@@ -27,8 +27,10 @@ come back they press "Extend". The mouse-driven Display panel is too slow for th
 - **Cycling key** — fastest single press, but you must watch where you land.
 
 ## Decided
-- Plugin id `juanjosezap.display-mode`, kind `panel`, opened with a Hyprland bind
-  `{ panel = "juanjosezap.display-mode" }` on `Super + P`.
+- Plugin id `io.github.juanjosezap.display-mode` (the marketplace's preferred form), kind
+  `panel`, opened with `omarchy-shell shell summon <id>`; a repeat press cycles modes.
+- Recommended default key `Super + Alt + P` (free in stock Omarchy); taking over
+  `Super + P` is documented as optional.
 - Arrow keys + Enter, digits 1–4, Esc closes; current mode highlighted.
 - Switching via `hyprctl eval 'hl.monitor({...})'`, which updates the existing monitor
   rule and keeps its mode/position/scale (same as Omarchy's Display panel).
