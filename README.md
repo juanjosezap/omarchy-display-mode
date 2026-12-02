@@ -10,7 +10,8 @@ Press `Super + P`, pick a mode with the keyboard, done.
 | `3` | Extend | All displays side by side, back where they were |
 | `4` | External only | Only the external displays are on |
 
-Arrow keys / `Tab` / `h j k l` move, `Enter` applies, `Esc` closes. The current
+Press `Super + P` again while it is open to step to the next mode, like on Windows.
+Arrow keys / `Tab` / `h j k l` also move, `Enter` applies, `Esc` closes. The current
 mode is marked, and the most likely next step (Laptop only ↔ Extend) is preselected.
 
 Made for sharing monitors between several PCs: go **Laptop only** before you switch
@@ -27,9 +28,12 @@ Then bind a key in `~/.config/hypr/bindings.lua`. Omarchy uses `Super + P` for
 "Pseudo window" by default, so this moves it to `Super + Shift + Alt + P`:
 
 ```lua
-o.rebind("SUPER + P", "Display mode", { panel = "juanjosezap.display-mode" })
+o.rebind("SUPER + P", "Display mode", "omarchy-shell shell summon juanjosezap.display-mode")
 o.bind("SUPER + SHIFT + ALT + P", "Pseudo window", hl.dsp.window.pseudo())
 ```
+
+Use `summon` (not `{ panel = ... }`, which toggles): a repeat press then moves to the
+next mode instead of closing the popup.
 
 Update later with `omarchy plugin update juanjosezap.display-mode`.
 

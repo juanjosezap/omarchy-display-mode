@@ -9,6 +9,9 @@ import qs.Ui
 
 // Windows-style Win+P display switcher. Opened by a Hyprland bind such as
 //   o.bind("SUPER + P", "Display mode", { panel = "juanjosezap.display-mode" })
+// Pressing Super + P again while open moves to the next mode, as on Windows;
+// bind it to `omarchy-shell shell summon juanjosezap.display-mode` (summon, not
+// toggle, so a repeat press reaches open() instead of closing the popup).
 // Arrow keys move, Enter applies, 1-4 apply directly, Esc closes.
 Item {
   id: root
@@ -19,6 +22,9 @@ Item {
   property bool opened: false
   property int selected: 2
   property string current: ""
+  // Set once the user moves the selection, so a late status reply does not
+  // overwrite their choice.
+  property bool userMoved: false
 
   readonly property string pluginId: (root.manifest && root.manifest.id) || "juanjosezap.display-mode"
   readonly property string script: decodeURIComponent(
@@ -38,7 +44,17 @@ Item {
     return -1
   }
 
+  function move(delta) {
+    root.userMoved = true
+    root.selected = (root.selected + delta + root.modes.length) % root.modes.length
+  }
+
   function open(payloadJson) {
+    if (root.opened) {
+      move(1)
+      return
+    }
+    root.userMoved = false
     root.current = ""
     root.selected = indexOfMode("extend")
     statusProc.running = true
@@ -76,6 +92,7 @@ Item {
         var i = root.indexOfMode(mode)
         // Preselect the most likely next step: back to Extend from anything
         // else, and Laptop only when already extended.
+        if (root.userMoved) return
         if (mode === "extend") root.selected = root.indexOfMode("laptop")
         else if (i >= 0) root.selected = root.indexOfMode("extend")
       }
@@ -101,10 +118,10 @@ Item {
         var key = Util.readingKey(event, true)
         if (key === Qt.Key_Escape) { root.dismiss(); event.accepted = true; return }
         if (key === Qt.Key_Left || key === Qt.Key_Up || key === Qt.Key_K || key === Qt.Key_Backtab) {
-          root.selected = (root.selected + root.modes.length - 1) % root.modes.length
+          root.move(-1)
           event.accepted = true
         } else if (key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_J || key === Qt.Key_Tab) {
-          root.selected = (root.selected + 1) % root.modes.length
+          root.move(1)
           event.accepted = true
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
           root.apply(root.selected)
