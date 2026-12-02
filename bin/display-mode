@@ -1,0 +1,163 @@
+#!/bin/bash
+# display-mode: a Windows-style Win+P for Hyprland on Omarchy.
+#
+#   display-mode laptop    only the primary display (laptop panel)
+#   display-mode mirror    duplicate the primary display on every external
+#   display-mode extend    use every display side by side
+#   display-mode external  only the external displays
+#   display-mode status    print the current mode (or "single")
+#
+# Changes are runtime only: nothing is written to ~/.config/hypr. The primary
+# display is $DISPLAY_MODE_PRIMARY if set, else the laptop panel (eDP/LVDS/DSI),
+# else the monitor with the lowest id. The side-by-side layout is saved whenever
+# you leave Extend, so Extend can put every display back where it was.
+
+set -uo pipefail
+
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-display-mode/layout"
+SAFE_NAME='^[A-Za-z0-9._-]+$'
+SAFE_POS='^-?[0-9]+x-?[0-9]+$'
+
+usage() {
+  echo "Usage: display-mode <laptop|mirror|extend|external|status>" >&2
+}
+
+osd() {
+  omarchy osd -i "$1" -m "$2" >/dev/null 2>&1 || true
+}
+
+# mon <name> <lua fields>: update the monitor's rule, keeping its other settings.
+mon() {
+  local out
+  out=$(hyprctl eval "hl.monitor({ output = \"$1\", $2 })" 2>&1)
+  [[ $out == ok* ]] || echo "display-mode: hyprctl: $out" >&2
+}
+
+mode=${1:-}
+case $mode in
+  laptop | mirror | extend | external | status) ;;
+  *) usage; exit 2 ;;
+esac
+
+json=$(hyprctl monitors all -j) || { echo "display-mode: hyprctl failed" >&2; exit 1; }
+
+names=()
+declare -A disabled mirrored pos
+while IFS=$'\t' read -r name dis mir x y; do
+  if [[ ! $name =~ $SAFE_NAME ]]; then
+    echo "display-mode: skipping monitor with unsafe name" >&2
+    continue
+  fi
+  names+=("$name")
+  disabled[$name]=$dis
+  [[ $mir != none && -n $mir ]] && mirrored[$name]=1 || mirrored[$name]=0
+  pos[$name]="${x}x${y}"
+done < <(jq -r 'sort_by(.id)[] | [.name, .disabled, (.mirrorOf // "none"), .x, .y] | @tsv' <<<"$json")
+
+((${#names[@]})) || { echo "display-mode: no monitors found" >&2; exit 1; }
+
+primary=""
+if [[ -n ${DISPLAY_MODE_PRIMARY:-} ]]; then
+  for n in "${names[@]}"; do [[ $n == "$DISPLAY_MODE_PRIMARY" ]] && primary=$n; done
+fi
+if [[ -z $primary ]]; then
+  for n in "${names[@]}"; do
+    if [[ $n =~ ^(eDP|LVDS|DSI)- ]]; then primary=$n; break; fi
+  done
+fi
+[[ -n $primary ]] || primary=${names[0]}
+
+externals=()
+for n in "${names[@]}"; do [[ $n != "$primary" ]] && externals+=("$n"); done
+
+current_mode() {
+  ((${#externals[@]})) || { echo single; return; }
+  local n all_off=1
+  for n in "${externals[@]}"; do ((mirrored[$n])) && { echo mirror; return; }; done
+  [[ ${disabled[$primary]} == true ]] && { echo external; return; }
+  for n in "${externals[@]}"; do [[ ${disabled[$n]} == true ]] || all_off=0; done
+  ((all_off)) && echo laptop || echo extend
+}
+
+current=$(current_mode)
+
+if [[ $mode == status ]]; then
+  echo "$current"
+  exit 0
+fi
+
+save_layout() {
+  [[ $current == extend ]] || return 0
+  mkdir -p "$(dirname "$STATE_FILE")"
+  local n
+  for n in "${names[@]}"; do
+    [[ ${disabled[$n]} == true ]] || echo "$n ${pos[$n]}"
+  done >"$STATE_FILE"
+}
+
+saved_pos() {
+  [[ -r $STATE_FILE ]] || return 1
+  local p
+  p=$(awk -v n="$1" '$1 == n { print $2; exit }' "$STATE_FILE")
+  [[ $p =~ $SAFE_POS ]] && echo "$p"
+}
+
+need_external() {
+  if ((${#externals[@]} == 0)); then
+    osd "󰍹" "No external display"
+    echo "display-mode: no external display connected" >&2
+    exit 1
+  fi
+}
+
+save_layout
+
+case $mode in
+  laptop)
+    [[ ${disabled[$primary]} == true ]] && mon "$primary" 'disabled = false'
+    for n in "${externals[@]}"; do
+      ((mirrored[$n])) && mon "$n" 'mirror = ""'
+      mon "$n" 'disabled = true'
+    done
+    osd "󰌢" "Laptop only"
+    ;;
+
+  extend)
+    need_external
+    # Un-mirroring leaves the monitor's workspaces on the primary; switching it
+    # off and on again makes Omarchy hand them back.
+    for n in "${names[@]}"; do
+      if ((mirrored[$n])); then
+        mon "$n" 'mirror = ""'
+        mon "$n" 'disabled = true'
+      fi
+    done
+    for n in "${names[@]}"; do
+      if p=$(saved_pos "$n"); then
+        mon "$n" "disabled = false, position = \"$p\""
+      elif [[ ${disabled[$n]} == true ]] || ((mirrored[$n])); then
+        mon "$n" 'disabled = false, position = "auto"'
+      fi
+    done
+    osd "󰍺" "Extend"
+    ;;
+
+  external)
+    need_external
+    for n in "${externals[@]}"; do
+      ((mirrored[$n])) && mon "$n" 'mirror = ""'
+      [[ ${disabled[$n]} == true ]] && mon "$n" 'disabled = false'
+    done
+    mon "$primary" 'disabled = true'
+    osd "󰍹" "External only"
+    ;;
+
+  mirror)
+    need_external
+    [[ ${disabled[$primary]} == true ]] && mon "$primary" 'disabled = false'
+    for n in "${externals[@]}"; do
+      mon "$n" "disabled = false, mirror = \"$primary\""
+    done
+    osd "󰍺" "Duplicate"
+    ;;
+esac
