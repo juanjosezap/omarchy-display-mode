@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.juanjosezap.display-mode",
   "name": "Display Mode",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "juanjosezap",
   "description": "Windows-style Win+P display switcher: laptop only, duplicate, extend, external only",
   "kinds": [
