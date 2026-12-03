@@ -1,10 +1,14 @@
 #!/bin/bash
-# Tests for bin/display-mode. Stubs hyprctl and omarchy on PATH:
-#   hyprctl monitors all -j  -> prints $FIXTURE
-#   hyprctl monitors -j      -> active monitors: every fixture monitor, or only
-#                               the names in $ACTIVE when it is set
+# Tests for bin/display-mode. Stubs hyprctl and omarchy on PATH. The hyprctl
+# stub behaves like a live compositor: it starts from $FIXTURE and applies
+# every accepted "disabled = ..." change to $MONSTATE.
+#   hyprctl monitors all -j  -> prints $FIXTURE (the script's snapshot)
+#   hyprctl monitors -j      -> monitors currently on, minus $UNPLUGGED
 #   hyprctl eval <expr>      -> appends "eval <expr>" to $CALLS; replies with an
-#                               error if <expr> contains $FAIL_EVAL
+#                               error, changing nothing, if <expr> contains
+#                               $FAIL_EVAL
+#   $DROP_ON_OFF=<name>      -> <name> is unplugged as soon as any monitor is
+#                               turned off (a disconnect mid-switch)
 #   omarchy ...              -> appends "omarchy <args>" to $CALLS
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,24 +18,32 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/bin"
-cat >"$TMP/bin/hyprctl" <<'EOF'
+cat >"$TMP/bin/hyprctl" <<'STUB'
 #!/bin/bash
+# $MONSTATE lines: "<name> <on|off|gone>"
 if [[ $1 == monitors && $2 == all ]]; then cat "$FIXTURE"; exit 0; fi
 if [[ $1 == monitors ]]; then
-  if [[ -v ACTIVE ]]; then
-    jq --arg a " $ACTIVE " '[.[] | select($a | contains(" " + .name + " ")) | .disabled = false]' "$FIXTURE"
-  else
-    jq '[.[] | .disabled = false]' "$FIXTURE"
-  fi
+  on=$(awk '$2 == "on" { printf "%s ", $1 }' "$MONSTATE")
+  jq --arg on " $on" --arg gone " ${UNPLUGGED:-} " \
+    '[.[] | .name as $n | select(($on | contains(" " + $n + " ")) and ($gone | contains(" " + $n + " ") | not)) | .disabled = false]' "$FIXTURE"
   exit 0
 fi
 if [[ $1 == eval ]]; then
   echo "eval $2" >>"$CALLS"
-  if [[ -n ${FAIL_EVAL:-} && $2 == *"$FAIL_EVAL"* ]]; then echo "error: rejected"; else echo ok; fi
+  if [[ -n ${FAIL_EVAL:-} && $2 == *"$FAIL_EVAL"* ]]; then echo "error: rejected"; exit 0; fi
+  name=$(sed -n 's/.*output = "\([^"]*\)".*/\1/p' <<<"$2")
+  case $2 in
+    *"disabled = false"*) sed -i "s/^$name off\$/$name on/" "$MONSTATE" ;;
+    *"disabled = true"*)
+      sed -i "s/^$name on\$/$name off/" "$MONSTATE"
+      [[ -n ${DROP_ON_OFF:-} ]] && sed -i "s/^$DROP_ON_OFF .*/$DROP_ON_OFF gone/" "$MONSTATE"
+      ;;
+  esac
+  echo ok
   exit 0
 fi
 echo "unexpected hyprctl $*" >>"$CALLS"
-EOF
+STUB
 cat >"$TMP/bin/omarchy" <<'EOF'
 #!/bin/bash
 echo "omarchy $*" >>"$CALLS"
@@ -47,6 +59,8 @@ run() {
   shift
   export FIXTURE="$FIX/$fixture.json" CALLS="$TMP/calls"
   : >"$CALLS"
+  export MONSTATE="$TMP/monstate"
+  jq -r '.[] | "\(.name) \(if .disabled then "off" else "on" end)"' "$FIXTURE" >"$MONSTATE"
   OUT=$(PATH="$TMP/bin:$PATH" XDG_STATE_HOME="$STATE" DISPLAY_MODE_WAIT_STEPS=2 bash "$SCRIPT" "$@" 2>"$TMP/err")
   CODE=$?
   ERR=$(cat "$TMP/err")
@@ -156,7 +170,7 @@ expect_eq "$CODE" 1
 expect_no_eval
 
 t "external keeps laptop on when external never comes up"
-ACTIVE="eDP-1" run laptop external
+UNPLUGGED=HDMI-A-1 run laptop external
 expect_eq "$CODE" 1
 expect_no_log 'output = "eDP-1", disabled = true'
 expect_log 'omarchy osd'
@@ -167,13 +181,13 @@ expect_eq "$CODE" 1
 expect_no_log 'output = "eDP-1", disabled = true'
 
 t "external keeps laptop on when external disconnects mid-switch"
-ACTIVE="eDP-1" run extended external
+UNPLUGGED=HDMI-A-1 run extended external
 expect_eq "$CODE" 1
 expect_no_log 'output = "eDP-1", disabled = true'
 
 # ---- laptop safety ----
 t "laptop keeps external on when panel never comes up"
-ACTIVE="HDMI-A-1" run external laptop
+UNPLUGGED=eDP-1 run external laptop
 expect_eq "$CODE" 1
 expect_log 'output = "eDP-1", disabled = false'
 expect_no_log 'output = "HDMI-A-1", disabled = true'
@@ -187,6 +201,36 @@ t "laptop from external enables panel before disabling external"
 run external laptop
 expect_eq "$CODE" 0
 expect_order 'output = "eDP-1", disabled = false' 'output = "HDMI-A-1", disabled = true'
+
+t "external restores laptop when external drops during the switch"
+DROP_ON_OFF=HDMI-A-1 run extended external
+expect_eq "$CODE" 1
+expect_order 'output = "eDP-1", disabled = true' 'output = "eDP-1", disabled = false'
+
+t "laptop restores external when panel drops during the switch"
+DROP_ON_OFF=eDP-1 run extended laptop
+expect_eq "$CODE" 1
+expect_order 'output = "HDMI-A-1", disabled = true' 'output = "HDMI-A-1", disabled = false'
+
+t "laptop checks the live panel even when the snapshot says it is on"
+UNPLUGGED=eDP-1 run extended laptop
+expect_eq "$CODE" 1
+expect_no_log 'output = "HDMI-A-1", disabled = true'
+
+t "external switches off laptop if any one of several externals is on"
+UNPLUGGED=DP-1 run multi external
+expect_eq "$CODE" 0
+expect_log 'output = "eDP-1", disabled = true'
+
+t "external with every external unplugged keeps laptop on"
+UNPLUGGED="HDMI-A-1 DP-1" run multi external
+expect_eq "$CODE" 1
+expect_no_log 'output = "eDP-1", disabled = true'
+
+t "mirror does not mirror onto a panel that never comes up"
+UNPLUGGED=eDP-1 run external mirror
+expect_eq "$CODE" 1
+expect_no_log 'mirror = "eDP-1"'
 
 # ---- mirror ----
 t "mirror mirrors external to primary"
