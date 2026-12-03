@@ -1,7 +1,10 @@
 #!/bin/bash
 # Tests for bin/display-mode. Stubs hyprctl and omarchy on PATH:
 #   hyprctl monitors all -j  -> prints $FIXTURE
-#   hyprctl eval <expr>      -> appends "eval <expr>" to $CALLS
+#   hyprctl monitors -j      -> active monitors: every fixture monitor, or only
+#                               the names in $ACTIVE when it is set
+#   hyprctl eval <expr>      -> appends "eval <expr>" to $CALLS; replies with an
+#                               error if <expr> contains $FAIL_EVAL
 #   omarchy ...              -> appends "omarchy <args>" to $CALLS
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,8 +16,20 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/hyprctl" <<'EOF'
 #!/bin/bash
-if [[ $1 == monitors ]]; then cat "$FIXTURE"; exit 0; fi
-if [[ $1 == eval ]]; then echo "eval $2" >>"$CALLS"; echo ok; exit 0; fi
+if [[ $1 == monitors && $2 == all ]]; then cat "$FIXTURE"; exit 0; fi
+if [[ $1 == monitors ]]; then
+  if [[ -v ACTIVE ]]; then
+    jq --arg a " $ACTIVE " '[.[] | select($a | contains(" " + .name + " ")) | .disabled = false]' "$FIXTURE"
+  else
+    jq '[.[] | .disabled = false]' "$FIXTURE"
+  fi
+  exit 0
+fi
+if [[ $1 == eval ]]; then
+  echo "eval $2" >>"$CALLS"
+  if [[ -n ${FAIL_EVAL:-} && $2 == *"$FAIL_EVAL"* ]]; then echo "error: rejected"; else echo ok; fi
+  exit 0
+fi
 echo "unexpected hyprctl $*" >>"$CALLS"
 EOF
 cat >"$TMP/bin/omarchy" <<'EOF'
@@ -32,7 +47,7 @@ run() {
   shift
   export FIXTURE="$FIX/$fixture.json" CALLS="$TMP/calls"
   : >"$CALLS"
-  OUT=$(PATH="$TMP/bin:$PATH" XDG_STATE_HOME="$STATE" bash "$SCRIPT" "$@" 2>"$TMP/err")
+  OUT=$(PATH="$TMP/bin:$PATH" XDG_STATE_HOME="$STATE" DISPLAY_MODE_WAIT_STEPS=2 bash "$SCRIPT" "$@" 2>"$TMP/err")
   CODE=$?
   ERR=$(cat "$TMP/err")
   LOG=$(cat "$CALLS")
@@ -139,6 +154,39 @@ t "external with no external fails"
 run single external
 expect_eq "$CODE" 1
 expect_no_eval
+
+t "external keeps laptop on when external never comes up"
+ACTIVE="eDP-1" run laptop external
+expect_eq "$CODE" 1
+expect_no_log 'output = "eDP-1", disabled = true'
+expect_log 'omarchy osd'
+
+t "external keeps laptop on when enabling external is rejected"
+FAIL_EVAL='output = "HDMI-A-1", disabled = false' run laptop external
+expect_eq "$CODE" 1
+expect_no_log 'output = "eDP-1", disabled = true'
+
+t "external keeps laptop on when external disconnects mid-switch"
+ACTIVE="eDP-1" run extended external
+expect_eq "$CODE" 1
+expect_no_log 'output = "eDP-1", disabled = true'
+
+# ---- laptop safety ----
+t "laptop keeps external on when panel never comes up"
+ACTIVE="HDMI-A-1" run external laptop
+expect_eq "$CODE" 1
+expect_log 'output = "eDP-1", disabled = false'
+expect_no_log 'output = "HDMI-A-1", disabled = true'
+
+t "laptop keeps external on when enabling panel is rejected"
+FAIL_EVAL='output = "eDP-1", disabled = false' run external laptop
+expect_eq "$CODE" 1
+expect_no_log 'output = "HDMI-A-1", disabled = true'
+
+t "laptop from external enables panel before disabling external"
+run external laptop
+expect_eq "$CODE" 0
+expect_order 'output = "eDP-1", disabled = false' 'output = "HDMI-A-1", disabled = true'
 
 # ---- mirror ----
 t "mirror mirrors external to primary"

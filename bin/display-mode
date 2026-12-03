@@ -27,10 +27,27 @@ osd() {
 }
 
 # mon <name> <lua fields>: update the monitor's rule, keeping its other settings.
+# Returns non-zero if hyprctl rejected the change.
 mon() {
   local out
   out=$(hyprctl eval "hl.monitor({ output = \"$1\", $2 })" 2>&1)
-  [[ $out == ok* ]] || echo "display-mode: hyprctl: $out" >&2
+  [[ $out == ok* ]] && return 0
+  echo "display-mode: hyprctl: $out" >&2
+  return 1
+}
+
+# wait_active <name>: succeed once Hyprland reports the monitor as connected and
+# enabled. Used before switching off the display that currently works, so a
+# failed or unplugged replacement never leaves the session without a screen.
+WAIT_STEPS=${DISPLAY_MODE_WAIT_STEPS:-20}
+wait_active() {
+  local i
+  for ((i = 0; i < WAIT_STEPS; i++)); do
+    hyprctl monitors -j 2>/dev/null |
+      jq -e --arg n "$1" 'any(.[]; .name == $n and .disabled == false)' >/dev/null 2>&1 && return 0
+    sleep 0.1
+  done
+  return 1
 }
 
 mode=${1:-}
@@ -114,7 +131,13 @@ save_layout
 
 case $mode in
   laptop)
-    [[ ${disabled[$primary]} == true ]] && mon "$primary" 'disabled = false'
+    if [[ ${disabled[$primary]} == true ]]; then
+      if ! mon "$primary" 'disabled = false' || ! wait_active "$primary"; then
+        osd "󰌢" "Laptop display not available"
+        echo "display-mode: $primary did not come up; leaving external displays on" >&2
+        exit 1
+      fi
+    fi
     for n in "${externals[@]}"; do
       ((mirrored[$n])) && mon "$n" 'mirror = ""'
       mon "$n" 'disabled = true'
@@ -144,10 +167,19 @@ case $mode in
 
   external)
     need_external
+    up=0
     for n in "${externals[@]}"; do
       ((mirrored[$n])) && mon "$n" 'mirror = ""'
-      [[ ${disabled[$n]} == true ]] && mon "$n" 'disabled = false'
+      if [[ ${disabled[$n]} == true ]]; then
+        mon "$n" 'disabled = false' || continue
+      fi
+      wait_active "$n" && up=1
     done
+    if ((!up)); then
+      osd "󰍹" "External display not available"
+      echo "display-mode: no external display came up; leaving $primary on" >&2
+      exit 1
+    fi
     mon "$primary" 'disabled = true'
     osd "󰍹" "External only"
     ;;
